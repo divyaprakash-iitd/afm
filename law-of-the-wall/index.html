@@ -9,13 +9,13 @@
   :root {
     --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --panel: #f6f8fa;
     --sub: rgba(31, 119, 180, 0.10); --buf: rgba(255, 127, 14, 0.10); --log: rgba(44, 160, 44, 0.10); --out: rgba(148, 103, 189, 0.08);
-    --c-sub: #1f77b4; --c-log: #2ca02c; --c-spa: #7f7f7f; --c-dns: #d62728; --c-snap: #ff7f0e; --accent: #0969da;
+    --c-sub: #1f77b4; --c-log: #2ca02c; --c-spa: #7f7f7f; --c-dns: #d62728; --c-snap: #ff7f0e; --c-conv: #111111; --accent: #0969da;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --panel: #151b23;
       --sub: rgba(88, 166, 255, 0.12); --buf: rgba(255, 166, 87, 0.12); --log: rgba(86, 211, 100, 0.12); --out: rgba(188, 140, 255, 0.10);
-      --c-sub: #58a6ff; --c-log: #56d364; --c-spa: #9198a1; --c-dns: #ff7b72; --c-snap: #ffa657; --accent: #58a6ff;
+      --c-sub: #58a6ff; --c-log: #56d364; --c-spa: #9198a1; --c-dns: #ff7b72; --c-snap: #ffa657; --c-conv: #f0f6fc; --accent: #58a6ff;
     }
   }
   * { box-sizing: border-box; }
@@ -63,7 +63,7 @@
 <main>
   <h1>Law of the Wall Explorer</h1>
   <p class="lead">The mean velocity near a wall in a turbulent boundary layer, in wall units. Move the sliders, play the
-    DNS snapshots, and hover over the plot to read off values.</p>
+    DNS snapshots, and hover over the plot to read off values. <a href="https://colab.research.google.com/github/divyaprakash-iitd/afm/blob/master/jhtdb_law_of_the_wall.ipynb">Download the data yourself</a> in a notebook.</p>
 
   <div class="layout">
     <div>
@@ -88,8 +88,9 @@
         <label><input type="checkbox" id="showSub" checked> <span class="swatch dash" style="border-color: var(--c-sub)"></span>u⁺ = y⁺</label>
         <label><input type="checkbox" id="showLog" checked> <span class="swatch dash" style="border-color: var(--c-log)"></span>Log law</label>
         <label><input type="checkbox" id="showSpa"> <span class="swatch" style="border-color: var(--c-spa)"></span>Spalding's law</label>
-        <label><input type="checkbox" id="showDns" checked> <span class="swatch" style="border-color: var(--c-dns)"></span>DNS mean</label>
-        <label><input type="checkbox" id="showSnap"> <span class="swatch" style="border-color: var(--c-snap)"></span>DNS snapshot</label>
+        <label><input type="checkbox" id="showConv" checked> <span class="swatch" style="border-color: var(--c-conv)"></span>DNS mean, converged</label>
+        <label><input type="checkbox" id="showDns" checked> <span class="swatch" style="border-color: var(--c-dns)"></span>Class data mean (one point)</label>
+        <label><input type="checkbox" id="showSnap"> <span class="swatch" style="border-color: var(--c-snap)"></span>Class data snapshot</label>
         <div class="row seg" role="group" aria-label="y+ axis scale" style="margin-top: 10px">
           <span class="note">y⁺ axis:</span>
           <button type="button" id="axLog" aria-pressed="true">log</button>
@@ -98,11 +99,12 @@
       </div>
 
       <div class="panel">
-        <h3>DNS snapshots</h3>
+        <h3>Class data snapshots</h3>
         <label for="snap">Snapshot <span id="snapV"></span> of <span id="snapN"></span></label>
         <div class="row"><input type="range" id="snap" min="1" max="50" step="1" value="1"><button type="button" id="play">Play</button></div>
         <label><input type="checkbox" id="showAll"> Show all snapshots</label>
-        <p class="note" style="margin: 6px 0 0">Each snapshot is one instant. Only their average approaches the law of the wall.</p>
+        <p class="note" style="margin: 6px 0 0">Each snapshot is one instant at one point. A single point averaged over a short time is still not
+          enough: compare the class mean with the converged one.</p>
       </div>
     </div>
   </div>
@@ -151,6 +153,9 @@
 
   <h2>About the DNS data</h2>
   <p id="dnsInfo"></p>
+  <p>To download the data yourself, open the <a href="https://colab.research.google.com/github/divyaprakash-iitd/afm/blob/master/jhtdb_law_of_the_wall.ipynb">notebook in Google Colab</a>
+    (<a href="https://github.com/divyaprakash-iitd/afm/blob/master/jhtdb_law_of_the_wall.ipynb">view on GitHub</a>): it fetches profiles
+    from the database, finds u<sub>τ</sub> from the wall gradient and averages over the span and time step by step.</p>
 
   <footer>
     Made for my Advanced Fluid Mechanics class. Source and the original class scripts:
@@ -281,7 +286,9 @@
     if ($('showSnap').checked) path(D.yplus.map(function (y, j) { return [y, D.snapshots[state.snap][j]]; }),
       { stroke: css('--c-snap'), 'stroke-width': 1.6 });
     if ($('showDns').checked) path(D.yplus.map(function (y, j) { return [y, D.mean[j]]; }),
-      { stroke: css('--c-dns'), 'stroke-width': 2.8 });
+      { stroke: css('--c-dns'), 'stroke-width': 2.4 });
+    if ($('showConv').checked) path(D.converged.yplus.map(function (y, j) { return [y, D.converged.mean[j]]; }),
+      { stroke: css('--c-conv'), 'stroke-width': 2.8 });
 
     state.cursor = el('line', { x1: -10, x2: -10, y1: top, y2: bot, stroke: css('--fg'), 'stroke-width': 1, opacity: 0.4 });
   }
@@ -293,9 +300,11 @@
     if ($('showLog').checked && yp >= 3) parts.push('log law ' + logLaw(yp).toFixed(2));
     if ($('showSpa').checked) parts.push('Spalding ' + spaldingU(yp).toFixed(2));
     var dm = interp(D.yplus, D.mean, yp);
-    if ($('showDns').checked && isFinite(dm)) parts.push('DNS mean ' + dm.toFixed(2));
+    var dc = interp(D.converged.yplus, D.converged.mean, yp);
+    if ($('showConv').checked && isFinite(dc)) parts.push('converged ' + dc.toFixed(2));
+    if ($('showDns').checked && isFinite(dm)) parts.push('class mean ' + dm.toFixed(2));
     var ds = interp(D.yplus, D.snapshots[state.snap], yp);
-    if ($('showSnap').checked && isFinite(ds)) parts.push('snapshot ' + ds.toFixed(2));
+    if ($('showSnap').checked && isFinite(ds)) parts.push('class snapshot ' + ds.toFixed(2));
     $('readout').textContent = parts.join(' · ');
     state.cursor.setAttribute('x1', sx(yp)); state.cursor.setAttribute('x2', sx(yp));
   }
@@ -316,7 +325,7 @@
   $('reset').addEventListener('click', function () {
     state.kappa = 0.41; state.B = 5.0; $('kappa').value = 0.41; $('bconst').value = 5.0; syncLabels(); draw();
   });
-  ['showSub', 'showLog', 'showSpa', 'showDns', 'showSnap', 'showAll'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  ['showSub', 'showLog', 'showSpa', 'showConv', 'showDns', 'showSnap', 'showAll'].forEach(function (id) { $(id).addEventListener('change', draw); });
   $('snap').addEventListener('input', function (e) { state.snap = +e.target.value - 1; $('showSnap').checked = true; syncLabels(); draw(); });
   function setAxis(log) {
     state.log = log; $('axLog').setAttribute('aria-pressed', log); $('axLin').setAttribute('aria-pressed', !log); draw();
@@ -363,14 +372,16 @@
 
   $('snapN').textContent = D.snapshots.length;
   $('snap').max = D.snapshots.length;
+  var C = D.converged;
   $('dnsInfo').innerHTML = 'Direct numerical simulation of a flat-plate boundary layer from the ' +
     '<a href="https://turbulence.idies.jhu.edu/">Johns Hopkins Turbulence Databases</a> (transitional boundary layer dataset), ' +
-    'sampled for my class at one streamwise and spanwise position (x = 900, z = 50), where the flow is turbulent ' +
-    '(Re<sub>τ</sub> ≈ ' + D.re_tau + ', Re<sub>θ</sub> ≈ ' + D.re_theta + '). ' +
-    'The mean is an average of only ' + D.snapshots.length + ' snapshots, 0.25 time units apart, at that single point. That is too few to ' +
-    'converge the statistics, so the mean sits about two units of u⁺ below the log law, and u<sub>τ</sub> (from the velocity gradient at the ' +
-    'wall) carries the same uncertainty. Averages over much longer times and the whole span lie much closer to the log law. The near-wall ' +
-    'agreement with u⁺ = y⁺ is, however, already very good.';
+    'at x = 900, where the flow is turbulent (Re<sub>τ</sub> ≈ ' + D.re_tau + ', Re<sub>θ</sub> ≈ ' + D.re_theta + '). ' +
+    '<b>Converged mean</b>: averaged over ' + C.n_z + ' spanwise positions and ' + C.n_times + ' times, with u<sub>τ</sub> = ' +
+    C.u_tau.toFixed(4) + ' from the mean velocity gradient at the wall; it follows u⁺ = y⁺ and the log law closely. ' +
+    '<b>Class data</b>: the ' + D.snapshots.length + ' snapshots, 0.25 time units apart, that I downloaded for the class ' +
+    'at a single point (z = 50), each scaled by the u<sub>τ</sub> of their own mean (' + D.u_tau.toFixed(4) + '). Over such a short ' +
+    'time, the wall shear at one point is about 40% above the long-run average, so both u<sub>τ</sub> and the profile differ from the ' +
+    'converged mean: the class mean sits about two units of u⁺ below the log law.';
 
   syncLabels(); draw(); calc();
 })();
