@@ -17,7 +17,7 @@ s1      = 0
 
 a1 = np.sqrt(gamma * R * T1)
 V1      = 80
-M1 = V1 * a1
+M1 = V1 / a1
 
 # Downstream Temperature
 T2 = np.arange(200,600,5)
