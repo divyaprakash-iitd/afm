@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Law of the Wall Explorer</title>
+<meta name="description" content="Interactive law of the wall: viscous sublayer, buffer and log layers, with turbulent boundary layer DNS data and a y+ calculator.">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --panel: #f6f8fa;
+    --sub: rgba(31, 119, 180, 0.10); --buf: rgba(255, 127, 14, 0.10); --log: rgba(44, 160, 44, 0.10); --out: rgba(148, 103, 189, 0.08);
+    --c-sub: #1f77b4; --c-log: #2ca02c; --c-spa: #7f7f7f; --c-dns: #d62728; --c-snap: #ff7f0e; --accent: #0969da;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #3d444d; --panel: #151b23;
+      --sub: rgba(88, 166, 255, 0.12); --buf: rgba(255, 166, 87, 0.12); --log: rgba(86, 211, 100, 0.12); --out: rgba(188, 140, 255, 0.10);
+      --c-sub: #58a6ff; --c-log: #56d364; --c-spa: #9198a1; --c-dns: #ff7b72; --c-snap: #ffa657; --accent: #58a6ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { margin: 0 0 4px; font-size: 1.7em; }
+  h2 { margin: 2em 0 0.5em; font-size: 1.2em; }
+  .lead { margin: 0 0 20px; color: var(--muted); }
+  a { color: var(--accent); }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; align-items: start; }
+  @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+  .plot { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--bg); }
+  svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+  svg text { fill: var(--fg); font: 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  svg text.region { font-size: 12px; }
+  /* the plot scales down on phones, so its text is drawn larger there */
+  @media (max-width: 600px) { svg text { font-size: 22px; } svg text.region { font-size: 17px; } }
+  svg .muted { fill: var(--muted); }
+  .readout { min-height: 1.6em; margin: 6px 4px 0; font-size: 0.88em; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .panel { border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: var(--panel); }
+  .panel h3 { margin: 0 0 8px; font-size: 1em; }
+  .panel + .panel { margin-top: 14px; }
+  label { display: block; font-size: 0.92em; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .val { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  .swatch { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+  .swatch.dash { border-top-style: dashed; }
+  button { font: inherit; font-size: 0.88em; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .seg button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .note { font-size: 0.85em; color: var(--muted); }
+  .calc { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .calc label { margin: 6px 0; }
+  .calc input[type=number], .calc select { width: 100%; padding: 5px 8px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+  td:last-child { text-align: right; font-weight: 600; }
+  .eq { font-family: "Cambria Math", "STIX Two Math", Georgia, serif; white-space: nowrap; }
+  ul.regions { padding-left: 1.2em; }
+  footer { margin-top: 2.5em; padding-top: 1em; border-top: 1px solid var(--line); font-size: 0.85em; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Law of the Wall Explorer</h1>
+  <p class="lead">The mean velocity near a wall in a turbulent boundary layer, in wall units. Move the sliders, play the
+    DNS snapshots, and hover over the plot to read off values.</p>
+
+  <div class="layout">
+    <div>
+      <div class="plot">
+        <svg id="plot" viewBox="0 0 760 500" role="img" aria-label="Plot of u plus against y plus"></svg>
+        <p class="readout" id="readout">Hover over the plot to read u⁺ at a given y⁺.</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h3>Log law</h3>
+        <label for="kappa">von Kármán constant κ</label>
+        <div class="row"><input type="range" id="kappa" min="0.35" max="0.45" step="0.005" value="0.41"><span class="val" id="kappaV"></span></div>
+        <label for="bconst">Intercept B</label>
+        <div class="row"><input type="range" id="bconst" min="3.5" max="6.5" step="0.1" value="5.0"><span class="val" id="bconstV"></span></div>
+        <div class="row"><button id="reset" type="button">Reset to κ = 0.41, B = 5.0</button></div>
+      </div>
+
+      <div class="panel">
+        <h3>Show</h3>
+        <label><input type="checkbox" id="showSub" checked> <span class="swatch dash" style="border-color: var(--c-sub)"></span>u⁺ = y⁺</label>
+        <label><input type="checkbox" id="showLog" checked> <span class="swatch dash" style="border-color: var(--c-log)"></span>Log law</label>
+        <label><input type="checkbox" id="showSpa"> <span class="swatch" style="border-color: var(--c-spa)"></span>Spalding's law</label>
+        <label><input type="checkbox" id="showDns" checked> <span class="swatch" style="border-color: var(--c-dns)"></span>DNS mean</label>
+        <label><input type="checkbox" id="showSnap"> <span class="swatch" style="border-color: var(--c-snap)"></span>DNS snapshot</label>
+        <div class="row seg" role="group" aria-label="y+ axis scale" style="margin-top: 10px">
+          <span class="note">y⁺ axis:</span>
+          <button type="button" id="axLog" aria-pressed="true">log</button>
+          <button type="button" id="axLin" aria-pressed="false">linear</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>DNS snapshots</h3>
+        <label for="snap">Snapshot <span id="snapV"></span> of <span id="snapN"></span></label>
+        <div class="row"><input type="range" id="snap" min="1" max="50" step="1" value="1"><button type="button" id="play">Play</button></div>
+        <label><input type="checkbox" id="showAll"> Show all snapshots</label>
+        <p class="note" style="margin: 6px 0 0">Each snapshot is one instant. Only their average approaches the law of the wall.</p>
+      </div>
+    </div>
+  </div>
+
+  <h2>The three layers</h2>
+  <ul class="regions">
+    <li><b>Viscous sublayer</b> (y⁺ &lt; 5): viscosity dominates and the velocity grows linearly, <span class="eq">u⁺ = y⁺</span>.</li>
+    <li><b>Buffer layer</b> (5 &lt; y⁺ &lt; 30): neither viscous nor turbulent stresses dominate; turbulence is produced most strongly here.</li>
+    <li><b>Log layer</b> (y⁺ &gt; 30, up to about 0.2 δ): turbulent stresses dominate and
+      <span class="eq">u⁺ = (1/κ) ln y⁺ + B</span>, with κ ≈ 0.41 and B ≈ 5.0 for a smooth wall.</li>
+  </ul>
+  <p>Wall units: <span class="eq">u⁺ = ū / u<sub>τ</sub></span>, <span class="eq">y⁺ = y u<sub>τ</sub> / ν</span>, with the friction velocity
+    <span class="eq">u<sub>τ</sub> = √(τ<sub>w</sub>/ρ)</span>. Spalding's law joins the sublayer and the log law in one formula,
+    <span class="eq">y⁺ = u⁺ + e<sup>−κB</sup> [e<sup>κu⁺</sup> − 1 − κu⁺ − (κu⁺)²/2 − (κu⁺)³/6]</span>.</p>
+
+  <h2>Wall-units calculator: first-cell height for a CFD mesh</h2>
+  <div class="calc">
+    <div>
+      <label>Fluid
+        <select id="fluid">
+          <option value="1.5e-5">Air, 20 °C (ν = 1.5 × 10⁻⁵ m²/s)</option>
+          <option value="1.0e-6">Water, 20 °C (ν = 1.0 × 10⁻⁶ m²/s)</option>
+          <option value="custom">Other (enter ν)</option>
+        </select></label>
+      <label>Kinematic viscosity ν (m²/s) <input type="number" id="nu" value="1.5e-5" step="any" min="0"></label>
+      <label>Free-stream velocity U<sub>∞</sub> (m/s) <input type="number" id="uinf" value="20" step="any" min="0"></label>
+      <label>Distance from the leading edge x (m) <input type="number" id="xlen" value="1" step="any" min="0"></label>
+      <label>Target y⁺ of the first grid point <input type="number" id="ytarget" value="1" step="any" min="0"></label>
+    </div>
+    <div>
+      <table aria-live="polite">
+        <tr><td>Reynolds number Re<sub>x</sub></td><td id="oRe"></td></tr>
+        <tr><td>Skin friction C<sub>f</sub></td><td id="oCf"></td></tr>
+        <tr><td>Friction velocity u<sub>τ</sub></td><td id="oUt"></td></tr>
+        <tr><td>Viscous length ν/u<sub>τ</sub></td><td id="oLv"></td></tr>
+        <tr><td>First grid point from the wall Δy</td><td id="oDy"></td></tr>
+      </table>
+      <p class="note" id="oNote"></p>
+      <p class="note">Uses the turbulent flat-plate correlation
+        <span class="eq">C<sub>f</sub> = (2 log<sub>10</sub> Re<sub>x</sub> − 0.65)<sup>−2.3</sup></span> (Schlichting), for zero pressure
+        gradient and Re<sub>x</sub> from about 5 × 10⁵ to 10⁹. Then <span class="eq">u<sub>τ</sub> = U<sub>∞</sub> √(C<sub>f</sub>/2)</span> and
+        <span class="eq">Δy = y⁺ ν / u<sub>τ</sub></span>. For a cell-centred solver, Δy is the distance to the first cell centre,
+        so the first cell is 2Δy thick. Treat it as an estimate to check against the y⁺ your solver reports.</p>
+    </div>
+  </div>
+
+  <h2>About the DNS data</h2>
+  <p id="dnsInfo"></p>
+
+  <footer>
+    Made for my Advanced Fluid Mechanics class. Source and the original class scripts:
+    <a href="https://github.com/divyaprakash-iitd/afm">github.com/divyaprakash-iitd/afm</a> ·
+    <a href="https://dpcfd.com/teaching/">dpcfd.com/teaching</a>
+  </footer>
+</main>
+
+<script src="dns.js"></script>
+<script>
+(function () {
+  'use strict';
+  var D = window.LOTW_DNS;
+  var svg = document.getElementById('plot');
+  var NS = 'http://www.w3.org/2000/svg';
+  var W = 760, H = 500, M = { l: 56, r: 16, t: 14, b: 46 };
+  var state = { kappa: 0.41, B: 5.0, log: true, snap: 0, playing: null };
+  var $ = function (id) { return document.getElementById(id); };
+
+  var X = { logMin: -1, logMax: 3, linMax: 100 };
+  var Y = { min: 0, max: 25 };
+  function sx(yp) {
+    var w = W - M.l - M.r;
+    if (state.log) return M.l + (Math.log10(Math.max(yp, 1e-6)) - X.logMin) / (X.logMax - X.logMin) * w;
+    return M.l + yp / X.linMax * w;
+  }
+  function sy(up) { return H - M.b - (up - Y.min) / (Y.max - Y.min) * (H - M.t - M.b); }
+  function invx(px) {
+    var t = (px - M.l) / (W - M.l - M.r);
+    return state.log ? Math.pow(10, X.logMin + t * (X.logMax - X.logMin)) : t * X.linMax;
+  }
+  function xMax() { return state.log ? Math.pow(10, X.logMax) : X.linMax; }
+  function xMin() { return state.log ? Math.pow(10, X.logMin) : 0; }
+
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    (parent || svg).appendChild(e);
+    return e;
+  }
+  function path(points, attrs) {
+    var d = '', started = false;
+    points.forEach(function (p) {
+      if (!isFinite(p[0]) || !isFinite(p[1]) || p[0] < xMin() || p[0] > xMax() * 1.001) { started = false; return; }
+      d += (started ? 'L' : 'M') + sx(p[0]).toFixed(1) + ',' + sy(Math.min(Math.max(p[1], -2), Y.max + 2)).toFixed(1);
+      started = true;
+    });
+    attrs.d = d; attrs.fill = 'none';
+    return el('path', attrs);
+  }
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function logLaw(yp) { return Math.log(yp) / state.kappa + state.B; }
+  function spaldingY(up) {
+    var k = state.kappa, ku = k * up;
+    return up + Math.exp(-k * state.B) * (Math.exp(ku) - 1 - ku - ku * ku / 2 - ku * ku * ku / 6);
+  }
+  function spaldingU(yp) {
+    var lo = 0, hi = 60;
+    for (var i = 0; i < 60; i++) { var mid = (lo + hi) / 2; if (spaldingY(mid) < yp) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+  function interp(xs, ys, x) {
+    if (x < xs[0] || x > xs[xs.length - 1]) return NaN;
+    var i = 1; while (xs[i] < x) i++;
+    var t = (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+    return ys[i - 1] + t * (ys[i] - ys[i - 1]);
+  }
+
+  var narrowQ = window.matchMedia ? window.matchMedia('(max-width: 600px)') : null;
+  function draw() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var narrow = !!(narrowQ && narrowQ.matches);
+    M.l = narrow ? 78 : 56; M.b = narrow ? 62 : 46; M.r = narrow ? 34 : 22;
+    var top = M.t, bot = H - M.b, logTop = 0.2 * D.re_tau;
+
+    /* layer shading */
+    [[xMin(), 5, '--sub', 'Viscous sublayer'], [5, 30, '--buf', 'Buffer layer'], [30, logTop, '--log', 'Log layer'], [logTop, xMax(), '--out', 'Outer layer']]
+      .forEach(function (r) {
+        var a = Math.max(r[0], xMin()), b = Math.min(r[1], xMax());
+        if (b <= a) return;
+        el('rect', { x: sx(a), y: top, width: Math.max(0, sx(b) - sx(a)), height: bot - top, fill: css(r[2]) });
+        var cx = (sx(a) + sx(b)) / 2;
+        if (sx(b) - sx(a) > 60) el('text', { x: cx, y: top + 18, 'text-anchor': 'middle', class: 'muted region' }).textContent = r[3];
+      });
+
+    /* grid and ticks */
+    var grid = css('--line');
+    var xt = state.log ? [0.1, 1, 10, 100, 1000] : [0, 20, 40, 60, 80, 100];
+    if (state.log) for (var dec = -1; dec < 3; dec++) for (var m = 2; m < 10; m++) {
+      var v = m * Math.pow(10, dec); el('line', { x1: sx(v), x2: sx(v), y1: top, y2: bot, stroke: grid, 'stroke-width': 0.5, opacity: 0.6 });
+    }
+    xt.forEach(function (v) {
+      el('line', { x1: sx(v), x2: sx(v), y1: top, y2: bot, stroke: grid, 'stroke-width': 1 });
+      el('text', { x: sx(v), y: bot + (narrow ? 26 : 18), 'text-anchor': 'middle' }).textContent = String(v);
+    });
+    for (var u = 0; u <= 25; u += 5) {
+      el('line', { x1: M.l, x2: W - M.r, y1: sy(u), y2: sy(u), stroke: grid, 'stroke-width': 1 });
+      el('text', { x: M.l - 8, y: sy(u) + 4, 'text-anchor': 'end' }).textContent = u;
+    }
+    el('rect', { x: M.l, y: top, width: W - M.l - M.r, height: bot - top, fill: 'none', stroke: css('--muted'), 'stroke-width': 1 });
+    /* axis titles with a subscript tau */
+    function title(t, parts) {
+      parts.forEach(function (p) {
+        var s = el('tspan', p[1] ? { 'baseline-shift': 'sub', 'font-size': '75%' } : {}, t);
+        s.textContent = p[0];
+      });
+    }
+    title(el('text', { x: (M.l + W - M.r) / 2, y: H - 6, 'text-anchor': 'middle' }), [['y⁺ = y u'], ['τ', 1], [' / ν']]);
+    title(el('text', { x: 16, y: (top + bot) / 2, 'text-anchor': 'middle', transform: 'rotate(-90 16 ' + (top + bot) / 2 + ')' }),
+      [['u⁺ = ū / u'], ['τ', 1]]);
+
+    /* sample positions along x */
+    var xs = [];
+    for (var i = 0; i <= 400; i++) {
+      var t = i / 400;
+      xs.push(state.log ? Math.pow(10, X.logMin + t * (X.logMax - X.logMin)) : Math.max(t * X.linMax, 1e-4));
+    }
+
+    if ($('showAll').checked) D.snapshots.forEach(function (s) {
+      path(D.yplus.map(function (y, j) { return [y, s[j]]; }), { stroke: css('--c-snap'), 'stroke-width': 0.8, opacity: 0.18 });
+    });
+    if ($('showSpa').checked) path(xs.map(function (y) { return [y, spaldingU(y)]; }), { stroke: css('--c-spa'), 'stroke-width': 2.5 });
+    if ($('showSub').checked) path(xs.filter(function (y) { return y <= 20; }).map(function (y) { return [y, y]; }),
+      { stroke: css('--c-sub'), 'stroke-width': 2, 'stroke-dasharray': '7 5' });
+    if ($('showLog').checked) path(xs.filter(function (y) { return y >= 3; }).map(function (y) { return [y, logLaw(y)]; }),
+      { stroke: css('--c-log'), 'stroke-width': 2, 'stroke-dasharray': '7 5' });
+    if ($('showSnap').checked) path(D.yplus.map(function (y, j) { return [y, D.snapshots[state.snap][j]]; }),
+      { stroke: css('--c-snap'), 'stroke-width': 1.6 });
+    if ($('showDns').checked) path(D.yplus.map(function (y, j) { return [y, D.mean[j]]; }),
+      { stroke: css('--c-dns'), 'stroke-width': 2.8 });
+
+    state.cursor = el('line', { x1: -10, x2: -10, y1: top, y2: bot, stroke: css('--fg'), 'stroke-width': 1, opacity: 0.4 });
+  }
+
+  function readout(px) {
+    if (px < M.l || px > W - M.r) { $('readout').textContent = 'Hover over the plot to read u⁺ at a given y⁺.'; return; }
+    var yp = invx(px), parts = ['y⁺ = ' + (yp < 10 ? yp.toFixed(2) : yp.toFixed(1))];
+    if ($('showSub').checked && yp <= 20) parts.push('sublayer ' + yp.toFixed(2));
+    if ($('showLog').checked && yp >= 3) parts.push('log law ' + logLaw(yp).toFixed(2));
+    if ($('showSpa').checked) parts.push('Spalding ' + spaldingU(yp).toFixed(2));
+    var dm = interp(D.yplus, D.mean, yp);
+    if ($('showDns').checked && isFinite(dm)) parts.push('DNS mean ' + dm.toFixed(2));
+    var ds = interp(D.yplus, D.snapshots[state.snap], yp);
+    if ($('showSnap').checked && isFinite(ds)) parts.push('snapshot ' + ds.toFixed(2));
+    $('readout').textContent = parts.join(' · ');
+    state.cursor.setAttribute('x1', sx(yp)); state.cursor.setAttribute('x2', sx(yp));
+  }
+  function pointer(ev) {
+    var r = svg.getBoundingClientRect();
+    readout((ev.clientX - r.left) / r.width * W);
+  }
+  svg.addEventListener('pointermove', pointer);
+  svg.addEventListener('pointerdown', pointer);
+
+  function syncLabels() {
+    $('kappaV').textContent = state.kappa.toFixed(3);
+    $('bconstV').textContent = state.B.toFixed(1);
+    $('snapV').textContent = state.snap + 1;
+  }
+  $('kappa').addEventListener('input', function (e) { state.kappa = +e.target.value; syncLabels(); draw(); });
+  $('bconst').addEventListener('input', function (e) { state.B = +e.target.value; syncLabels(); draw(); });
+  $('reset').addEventListener('click', function () {
+    state.kappa = 0.41; state.B = 5.0; $('kappa').value = 0.41; $('bconst').value = 5.0; syncLabels(); draw();
+  });
+  ['showSub', 'showLog', 'showSpa', 'showDns', 'showSnap', 'showAll'].forEach(function (id) { $(id).addEventListener('change', draw); });
+  $('snap').addEventListener('input', function (e) { state.snap = +e.target.value - 1; $('showSnap').checked = true; syncLabels(); draw(); });
+  function setAxis(log) {
+    state.log = log; $('axLog').setAttribute('aria-pressed', log); $('axLin').setAttribute('aria-pressed', !log); draw();
+  }
+  $('axLog').addEventListener('click', function () { setAxis(true); });
+  $('axLin').addEventListener('click', function () { setAxis(false); });
+  $('play').addEventListener('click', function () {
+    if (state.playing) { clearInterval(state.playing); state.playing = null; $('play').textContent = 'Play'; return; }
+    $('showSnap').checked = true; $('play').textContent = 'Pause';
+    state.playing = setInterval(function () {
+      state.snap = (state.snap + 1) % D.snapshots.length; $('snap').value = state.snap + 1; syncLabels(); draw();
+    }, 180);
+  });
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+  if (narrowQ) narrowQ.addEventListener('change', draw);
+
+  /* calculator */
+  function fmt(v, unit) {
+    if (!isFinite(v) || v <= 0) return '–';
+    var s = v >= 1e4 || v < 1e-3 ? v.toExponential(2).replace('e', ' × 10^').replace('^+', '^') : v.toPrecision(3);
+    return s.replace(/\^(-?\d+)/, function (m, e) { return e.split('').map(function (c) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'['0123456789'.indexOf(c)] || '⁻'; }).join(''); }) + (unit ? ' ' + unit : '');
+  }
+  function length(m) {
+    if (!isFinite(m) || m <= 0) return '–';
+    if (m < 1e-3) return fmt(m * 1e6, 'µm');
+    if (m < 1) return fmt(m * 1e3, 'mm');
+    return fmt(m, 'm');
+  }
+  function calc() {
+    var nu = +$('nu').value, U = +$('uinf').value, x = +$('xlen').value, yt = +$('ytarget').value;
+    var Re = U * x / nu, Cf = Math.pow(2 * Math.log10(Re) - 0.65, -2.3), ut = U * Math.sqrt(Cf / 2), lv = nu / ut;
+    var ok = nu > 0 && U > 0 && x > 0 && Re > 1;
+    $('oRe').textContent = ok ? fmt(Re) : '–';
+    $('oCf').textContent = ok ? fmt(Cf) : '–';
+    $('oUt').textContent = ok ? fmt(ut, 'm/s') : '–';
+    $('oLv').textContent = ok ? length(lv) : '–';
+    $('oDy').textContent = ok && yt > 0 ? length(yt * lv) : '–';
+    $('oNote').textContent = ok && Re < 5e5 ? 'Re_x is below about 5 × 10⁵: the boundary layer may still be laminar here, so this turbulent estimate does not apply.' :
+      ok && Re > 1e9 ? 'Re_x is above 10⁹, beyond the range of this correlation.' : '';
+  }
+  $('fluid').addEventListener('change', function (e) { if (e.target.value !== 'custom') $('nu').value = e.target.value; calc(); });
+  ['nu', 'uinf', 'xlen', 'ytarget'].forEach(function (id) { $(id).addEventListener('input', calc); });
+  $('nu').addEventListener('input', function () { $('fluid').value = 'custom'; });
+
+  $('snapN').textContent = D.snapshots.length;
+  $('snap').max = D.snapshots.length;
+  $('dnsInfo').innerHTML = 'Direct numerical simulation of a flat-plate boundary layer from the ' +
+    '<a href="https://turbulence.idies.jhu.edu/">Johns Hopkins Turbulence Databases</a> (transitional boundary layer dataset), ' +
+    'sampled for my class at one streamwise and spanwise position (x = 900, z = 50), where the flow is turbulent ' +
+    '(Re<sub>τ</sub> ≈ ' + D.re_tau + ', Re<sub>θ</sub> ≈ ' + D.re_theta + '). ' +
+    'The mean is an average of only ' + D.snapshots.length + ' snapshots, 0.25 time units apart, at that single point. That is too few to ' +
+    'converge the statistics, so the mean sits about two units of u⁺ below the log law, and u<sub>τ</sub> (from the velocity gradient at the ' +
+    'wall) carries the same uncertainty. Averages over much longer times and the whole span lie much closer to the log law. The near-wall ' +
+    'agreement with u⁺ = y⁺ is, however, already very good.';
+
+  syncLabels(); draw(); calc();
+})();
+</script>
+</body>
+</html>
