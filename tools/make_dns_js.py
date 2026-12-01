@@ -6,8 +6,10 @@ Input (files in the repository root, written by turb_bl_dp.py):
   y       2000 wall-normal positions (wall at y = 0, first point at y = 0.0036)
   u_vel   streamwise velocity at those points, 50 snapshots (dt = 0.25) at x = 900, z = 50
   u_mean  the average of the 50 snapshots
+and jhtdb_mean_profile.csv, the converged mean over the span and time written by tools/average_profile.py.
 JHTDB transitional boundary layer: U_inf = 1, nu = 1/800.
-Output: u+ against y+ on about 160 log-spaced points, for the mean and every snapshot.
+Output: u+ against y+ for the class mean and every snapshot (on about 110 log-spaced points), each scaled by its own
+u_tau, and for the converged mean.
 """
 import json
 from pathlib import Path
@@ -24,13 +26,23 @@ yp = y * u_tau / nu
 targets = np.geomspace(yp[0], yp[-1], 170)
 idx = sorted({int(np.argmin(abs(yp - t))) for t in targets})
 
-d99 = y[np.argmax(um >= 0.99 * um.max())]
-theta = np.trapezoid(um * (1 - um), y)
+# converged mean: u_tau from the header line, Reynolds numbers from this profile
+csv = src / 'jhtdb_mean_profile.csv'
+header = csv.read_text().splitlines()[0]
+c = np.loadtxt(csv, delimiter=',')
+yc, uc = c[:, 0], c[:, 1]
+u_tau_c = float(header.split('u_tau = ')[1].rstrip('.'))
+n_times_c = int(header.split(' times')[0].split()[-1])
+d99 = np.interp(0.99, uc, yc)
+theta = np.trapezoid(uc * (1 - uc), yc)
 out = {
     'source': 'JHTDB transitional boundary layer, x = 900, z = 50, 50 snapshots (dt = 0.25)',
     'u_tau': round(float(u_tau), 5),
-    're_tau': round(float(d99 * u_tau / nu)),
+    're_tau': round(float(d99 * u_tau_c / nu)),
     're_theta': round(float(theta / nu)),
+    'converged': {'u_tau': u_tau_c, 'n_times': n_times_c, 'n_z': 64,
+                  'yplus': [round(float(v), 4) for v in yc * u_tau_c / nu],
+                  'mean': [round(float(v), 3) for v in uc / u_tau_c]},
     'yplus': [round(float(v), 4) for v in yp[idx]],
     'mean': [round(float(v), 3) for v in (um / u_tau)[idx]],
     'snapshots': [[round(float(v), 2) for v in (U[idx, k] / u_tau)] for k in range(U.shape[1])],
